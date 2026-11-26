@@ -41,6 +41,7 @@ jobs:
           SPRING_DATASOURCE_USERNAME: runner
           SPRING_DATASOURCE_PASSWORD: password
           ISSUER_PRIVATE_KEY: ${{ secrets.ISSUER_PRIVATE_KEY }}
+          INFURA_API_KEY: ${{ secrets.INFURA_API_KEY }}
         run: mvn -B verify --file web3-reward-api/backend/pom.xml
 
   # Job 2: Test the Solidity smart contract
