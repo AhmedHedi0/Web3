@@ -1,116 +1,90 @@
- [![Full Stack CI](https://github.com/AhmedHedi0/Web3/actions/workflows/java-ci.yml/badge.svg?branch=main)](https://github.com/AhmedHedi0/Web3/actions/workflows/java-ci.yml)
+# Web3 Reward App
 
-# Full-Stack Web3 User Registration App
+A user enters an email and an Ethereum wallet address on a web page. The backend registers the user, then sends 1 RWT, an ERC-20 token, from an issuer wallet to the user's wallet on the Ethereum Sepolia testnet. The page shows the transaction hash with a link to Sepolia Etherscan. The database stores users, not transactions.
 
-This is a complete full-stack application that allows users to register using their email and wallet address. The system is built with a Java Spring Boot backend, a Vite-based frontend, and is deployed on a modern cloud infrastructure.
+Demo: https://web3-nine-alpha.vercel.app/
 
-## Tech Stack & Architecture
+## Architecture
 
-This project uses a decoupled architecture with a REST API connecting the frontend and backend.
+```
+React frontend (Vercel) --> Spring Boot backend --> PostgreSQL
+                                   |
+                                   +--> Infura (Sepolia) --> RewardToken contract
+```
 
-### Backend
+- **Frontend** (`web3-reward-api/frontend`): React 18, TypeScript 5, Vite 5, axios, ethers 5 (address validation only).
+- **Backend** (`web3-reward-api/backend`): Spring Boot 3.3.1, Java 21, Spring Data JPA, PostgreSQL, web3j 4.10.0. A Maven plugin generates the Java contract wrapper from the committed Hardhat artifacts.
+- **Contract** (`web3-reward-api/smart-contract`): `RewardToken.sol`, Solidity 0.8.20, OpenZeppelin ERC-20 5.x, built with Hardhat 2. It mints 1,000,000 RWT to the deployer. `reward(user, amount)` transfers tokens from the caller to the user.
 
-  * **Framework:** Spring Boot 3
-  * **Language:** Java 21
-  * **Database:** PostgreSQL (managed by Supabase)
-  * **Data Access:** Spring Data JPA (Hibernate)
-  * **Web3:** Web3j for smart contract interaction
-  * **Containerization:** Docker
+## API
 
-### Frontend
+| Method | Path | What it does |
+|---|---|---|
+| POST | `/api/users/register` | Creates a user from `username`, `email` and `walletAddress`. Returns 409 with the existing user if the wallet is already registered. |
+| GET | `/api/users` | Lists all users. |
+| GET | `/api/users/{userId}` | Returns one user, or 404. |
+| PUT | `/api/users/{userId}` | Overwrites a user's username, email and wallet. |
+| POST | `/api/rewards/issue/{userId}` | Sends 1 RWT to the user's wallet and returns the transaction hash. The body must be `{"action": "action-completed"}`. |
 
-  * **Framework:** Vite (likely React, Vue, or similar)
-  * **Language:** JavaScript/TypeScript
-  * **Styling:** CSS
+## Run it locally
 
-### Deployment
+You need Java 21, Node 20, a PostgreSQL database, an Infura key and a funded Sepolia wallet.
 
-  * **Backend:** Deployed as a Docker container on **Google Cloud Run**.
-  * **Frontend:** Deployed on **Vercel**.
-  * **Database:** Hosted on **Supabase**.
-  * **Secrets Management:** **GCP Secret Manager**.
+**Contract.** Create `smart-contract/.env` with `INFURA_API_KEY`, `PRIVATE_KEY` (hex, without `0x`) and `ETHERSCAN_API_KEY`.
 
------
+```
+cd web3-reward-api/smart-contract
+npm install
+npx hardhat test
+npx hardhat run scripts/deploy.js --network sepolia
+```
 
-## Getting Started
+Set the address that `deploy.js` prints as `contract.address` in `backend/src/main/resources/application.properties` and as `VITE_CONTRACT_ADDRESS` in the frontend.
 
-### Prerequisites
+**Backend.** Create `backend/.env` (the VS Code launch file reads it) or export these variables:
 
-  * Java 21 (or higher)
-  * Apache Maven
-  * Node.js & npm
-  * Docker
-  * A PostgreSQL database (local or cloud-hosted like Supabase)
+| Variable | Meaning |
+|---|---|
+| `DB_URL`, `DB_USER`, `DB_PASS` | JDBC URL and credentials for PostgreSQL |
+| `INFURA_API_KEY` | Infura project key for Sepolia |
+| `ISSUER_PRIVATE_KEY` | Private key of the wallet that holds the RWT |
+| `PORT` | Optional; defaults to 8080 |
 
-### Backend Setup (Local)
+```
+cd web3-reward-api/backend
+sh mvnw spring-boot:run
+```
 
-1.  **Clone the repository:**
+**Frontend.** Optional variables: `VITE_API_BASE_URL` (default `http://localhost:8080`) and `VITE_CONTRACT_ADDRESS` (needed for the "Add RewardToken to MetaMask" button).
 
-    ```bash
-    git clone https://github.com/AhmedHedi0/Web3.git
-    cd Web3/backend
-    ```
+```
+cd web3-reward-api/frontend
+npm install
+npm run dev
+```
 
-2.  **Configure the database:**
-    Open `src/main/resources/application.properties` and update the datasource properties to point to your local PostgreSQL database.
+The backend allows cross-origin requests from `http://localhost:5173` and `http://127.0.0.1:5173`.
 
-    ```properties
-    spring.datasource.url=jdbc:postgresql://localhost:5432/your-db-name
-    spring.datasource.username=your-username
-    spring.datasource.password=your-password
-    spring.jpa.hibernate.ddl-auto=update
-    ```
+## Tests and CI
 
-3.  **Build and run the application:**
+- `RewardControllerTest` mocks the token service and repository and checks the 200, 400, 404 and 500 responses of the reward endpoint.
+- `Web3ServiceApplicationTests` checks that the Spring context loads.
+- `test/RewardToken.js` checks the token name and symbol, the initial supply going to the deployer, and `reward` crediting a user.
 
-    ```bash
-    mvn clean install
-    mvn spring-boot:run
-    ```
+The GitHub Actions workflow runs on pushes and pull requests to `main`. One job runs `mvn verify` on JDK 21 against a PostgreSQL 14.1 service container. The other job runs `npx hardhat test` on Node 20.
 
-    The backend server will start on `http://localhost:8080`.
+## Deployment
 
------
+`web3-reward-api/Dockerfile` builds the backend in two stages (Temurin 21 JDK, then JRE) and runs the JAR. Build it from `web3-reward-api`, because it copies the Hardhat artifacts:
 
-### Frontend Setup (Local)
+```
+docker build -t web3-reward-api web3-reward-api
+```
 
-1.  **Navigate to the frontend directory:**
+The backend runs on Google Cloud Run with a Supabase PostgreSQL database, and the frontend on Vercel; this repository configures none of them.
 
-    ```bash
-    # From the root directory
-    cd frontend 
-    ```
+## Limits: a demo API without login
 
-2.  **Install dependencies:**
-
-    ```bash
-    npm install
-    ```
-
-3.  **Configure the API endpoint:**
-    Create a file named `.env.local` in the `frontend` directory and add the following line to point to your local backend server:
-
-    ```
-    VITE_API_BASE_URL=http://localhost:8080
-    ```
-
-4.  **Run the development server:**
-
-    ```bash
-    npm run dev
-    ```
-
-    The frontend will be available at `http://localhost:5173` (or another port specified by Vite).
-
------
-
-## API Endpoints
-
-The backend exposes the following REST API endpoints under the base path `/api/users`.
-
-| Method | Endpoint              | Description                                                                                                    |
-| :----- | :-------------------- | :------------------------------------------------------------------------------------------------------------- |
-| `POST` | `/register`           | Registers a new user or returns the existing user if the wallet address is already present (responds with 409 Conflict). |
-| `GET`  | `/`                   | Retrieves a list of all registered users.                                                                      |
-| `GET`  | `/{userId}`           | Retrieves a single user by their unique ID. Returns 404 Not Found if the user does not exist.                    |
-| `PUT`  | `/{userId}`           | Updates the details of an existing user.                                                                       |
+- The API has no authentication and no rate limit.
+- Rewards are not limited per user.
+- The CORS allow-list names a different Vercel host than the demo.
