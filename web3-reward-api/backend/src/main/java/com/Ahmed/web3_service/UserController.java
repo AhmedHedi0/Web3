@@ -6,7 +6,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
 
-@CrossOrigin(origins = "https://web3-ahmedhedi0s-projects.vercel.app/")
+@CrossOrigin(origins = "https://web3-nine-alpha.vercel.app")
 @RestController
 @RequestMapping("/api/users")
 public class UserController {

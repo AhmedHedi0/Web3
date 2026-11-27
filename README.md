@@ -87,4 +87,3 @@ The backend runs on Google Cloud Run with a Supabase PostgreSQL database, and th
 
 - The API has no authentication and no rate limit.
 - Rewards are not limited per user.
-- The CORS allow-list names a different Vercel host than the demo.
