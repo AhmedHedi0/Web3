@@ -36,16 +36,7 @@ public class RewardController {
                 return ResponseEntity.ok(Map.of("message", "Reward issued successfully!", "transactionHash", txHash));
             } catch (Exception e) {
                 e.printStackTrace();
-                Throwable root = e;
-                while (root.getCause() != null) {
-                    root = root.getCause();
-                }
-                StackTraceElement[] trace = root.getStackTrace();
-                String location = (trace.length > 0)
-                        ? " (" + trace[0].getClassName() + ":" + trace[0].getLineNumber() + ")"
-                        : "";
-                return ResponseEntity.internalServerError()
-                        .body("Error issuing tokens: " + root.getMessage() + location);
+                return ResponseEntity.internalServerError().body("Error issuing tokens: " + e.getMessage());
             }
         }).orElse(ResponseEntity.notFound().build());
     }
