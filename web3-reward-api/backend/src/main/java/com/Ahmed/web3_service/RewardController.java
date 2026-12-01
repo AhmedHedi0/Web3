@@ -35,9 +35,19 @@ public class RewardController {
                 String txHash = tokenRewardService.issueTokens(user.getWalletAddress(), rewardAmount);
                 return ResponseEntity.ok(Map.of("message", "Reward issued successfully!", "transactionHash", txHash));
             } catch (Exception e) {
-                return ResponseEntity.internalServerError().body("Error issuing tokens: " + e.getMessage());
+                e.printStackTrace();
+                Throwable root = e;
+                while (root.getCause() != null) {
+                    root = root.getCause();
+                }
+                StackTraceElement[] trace = root.getStackTrace();
+                String location = (trace.length > 0)
+                        ? " (" + trace[0].getClassName() + ":" + trace[0].getLineNumber() + ")"
+                        : "";
+                return ResponseEntity.internalServerError()
+                        .body("Error issuing tokens: " + root.getMessage() + location);
             }
         }).orElse(ResponseEntity.notFound().build());
     }
     
-}         
+}
