@@ -58,7 +58,7 @@
 		<dependency>
 			<groupId>org.web3j</groupId>
 			<artifactId>contracts</artifactId>
-			<version>4.10.0</version> </dependency>
+			<version>4.12.2</version> </dependency>
 		<dependency>
 			<groupId>org.web3j</groupId>
 			<artifactId>core</artifactId>
