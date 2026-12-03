@@ -16,6 +16,14 @@ React frontend (Vercel) --> Spring Boot backend --> PostgreSQL
 - **Backend** (`web3-reward-api/backend`): Spring Boot 3.3.1, Java 21, Spring Data JPA, PostgreSQL, web3j 4.10.0. A Maven plugin generates the Java contract wrapper from the committed Hardhat artifacts.
 - **Contract** (`web3-reward-api/smart-contract`): `RewardToken.sol`, Solidity 0.8.20, OpenZeppelin ERC-20 5.x, built with Hardhat 2. It mints 1,000,000 RWT to the deployer. `reward(user, amount)` transfers tokens from the caller to the user.
 
+The backend keeps this payment-style workflow inside one Spring Boot service, not separate microservices:
+
+- `RewardController` creates claims and returns their status; it does not wait for mining.
+- `RewardClaimService` owns claim persistence and the scheduled worker. The `reward_claims` row is both the durable work queue and the record of the attempt, so there is no separate message broker or outbox table.
+- `TokenRewardService` encodes the contract's `reward(address,uint256)` call, signs it with Sepolia's chain ID (`11155111`), broadcasts saved signed bytes, and retrieves receipts through Infura.
+- PostgreSQL enforces one claim per user. The worker locks the oldest unresolved claim during processing to serialize issuer nonce allocation across application instances.
+- The frontend registers the user, requests a claim, and polls its status. User registration and reward confirmation are separate outcomes.
+
 ## API
 
 | Method | Path | What it does |
@@ -32,6 +40,28 @@ React frontend (Vercel) --> Spring Boot backend --> PostgreSQL
 The existing single-action API uses one claim per user, enforced by a database unique constraint. Repeat requests return that same claim, including after a frontend timeout. The wallet address is captured when the claim is created.
 
 A worker checks the durable queue every five seconds. It signs a Sepolia transaction and commits the signed bytes and hash before broadcasting. Retries send those same bytes, not a new transfer. Claims move from `PENDING` to `SUBMITTED`, then to `CONFIRMED` for a successful mined receipt or `FAILED` for a reverted receipt. Invalid wallet addresses fail before submission. RPC errors leave claims unresolved for later reconciliation.
+
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING: Save claim
+    PENDING --> SUBMITTED: Sign and commit bytes and hash
+    PENDING --> FAILED: Preparation fails
+    SUBMITTED --> SUBMITTED: Broadcast or retry the saved transaction
+    SUBMITTED --> CONFIRMED: Successful mined receipt
+    SUBMITTED --> FAILED: Reverted receipt
+```
+
+`SUBMITTED` means the signed transaction is saved, not necessarily that an RPC node has accepted it. On a later worker run, the backend checks for a receipt first and broadcasts the saved bytes only if no receipt is available. An RPC response of `already known` is a safe replay, not confirmation.
+
+### Confirmation rule
+
+The worker calls `eth_getTransactionReceipt` with the persisted transaction hash. Only a receipt whose `isStatusOK()` is true (`status: 0x1`) moves the claim to `CONFIRMED`. A reverted receipt moves it to `FAILED`; no receipt or an RPC timeout leaves it unresolved. Signed bytes are cleared once a final claim outcome is recorded, while the hash remains available.
+
+The claim status is committed to PostgreSQL before a later API read can report success. The API returns HTTP 200 only for `CONFIRMED`, and the frontend displays success only when that status includes a transaction hash. A saved user, a generated hash, or an accepted broadcast alone is never treated as a confirmed reward.
+
+This is not an atomic transaction spanning PostgreSQL and Ethereum. If the chain succeeds but a database update fails, the claim can remain `SUBMITTED`; the worker checks the same hash again and reconciles it later. If broadcasting times out after acceptance, retries reuse the same signed transaction rather than create another transfer.
+
+The guarantee is limited to a successful mined receipt reported by the configured RPC for the saved hash. The implementation does not wait for Ethereum finality, recheck confirmed claims after a chain reorganization, or independently verify token balances or `Transfer` events. It assumes the configured Sepolia RPC and contract address are correct.
 
 The status endpoints return 202 while unresolved, 200 when confirmed, and 422 when failed. The frontend polls for up to two minutes; reaching that limit is not a transaction failure. Registration is not rolled back when a reward fails.
 
