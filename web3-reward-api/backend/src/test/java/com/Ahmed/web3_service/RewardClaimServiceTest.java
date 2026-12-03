@@ -2,6 +2,8 @@ package com.Ahmed.web3_service;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import com.sun.net.httpserver.HttpServer;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.web3j.protocol.core.methods.response.TransactionReceipt;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -9,7 +11,10 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import java.io.IOException;
 import java.math.BigInteger;
+import java.net.InetSocketAddress;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -75,6 +80,34 @@ class RewardClaimServiceTest {
         assertEquals("hash", claim.getTransactionHash());
         verify(tokens, never()).broadcastReward(any());
         verify(transactionManager).commit(any());
+    }
+
+    @Test
+    void duplicateBroadcastIsAcceptedButOtherRpcErrorsAreNot() throws Exception {
+        var rpcMessage = new AtomicReference<>("already known");
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            exchange.getRequestBody().readAllBytes();
+                byte[] response = new ObjectMapper().writeValueAsBytes(Map.of(
+                    "jsonrpc", "2.0", "id", 1,
+                    "error", Map.of("code", -32000, "message", rpcMessage.get())));
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, response.length);
+            try (var output = exchange.getResponseBody()) {
+                output.write(response);
+            }
+        });
+        server.start();
+        try {
+            var gateway = new TokenRewardService("http://127.0.0.1:" + server.getAddress().getPort(),
+                    "1", claim.getWalletAddress());
+            assertDoesNotThrow(() -> gateway.broadcastReward("0x1234"));
+            rpcMessage.set("insufficient funds");
+            var exception = assertThrows(IOException.class, () -> gateway.broadcastReward("0x1234"));
+            assertEquals("insufficient funds", exception.getMessage());
+        } finally {
+            server.stop(0);
+        }
     }
 
     @Test

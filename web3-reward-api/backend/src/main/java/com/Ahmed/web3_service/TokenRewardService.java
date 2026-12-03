@@ -62,7 +62,7 @@ public class TokenRewardService {
 
     public void broadcastReward(String rawTransaction) throws IOException {
         var response = web3j.ethSendRawTransaction(rawTransaction).send();
-        if (response.hasError()) {
+        if (response.hasError() && !"already known".equalsIgnoreCase(response.getError().getMessage())) {
             throw new IOException(response.getError().getMessage());
         }
     }
