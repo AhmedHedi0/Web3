@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { isAddress } from 'ethers/lib/utils';
-import { AxiosError } from 'axios';
 import * as api from '../api';
 
 declare global {
@@ -91,6 +90,7 @@ export const useRewardClaim = () => {
       return;
     }
 
+    let registered = false;
     try {
       // 2. Register User (or get existing)
       const user = await api.registerUser(email, walletAddress);
@@ -98,6 +98,7 @@ export const useRewardClaim = () => {
       if (!user.id) {
         throw new Error('Could not retrieve user ID after registration attempt.');
       }
+      registered = true;
 
       // 3. Issue Reward
       const reward = await api.issueReward(user.id);
@@ -105,9 +106,8 @@ export const useRewardClaim = () => {
       setResult({ userId: user.id, txHash: reward.transactionHash });
       setStatus('success');
     } catch (err) {
-      const axiosError = err as AxiosError<{ message?: string }>;
-      const errorMessage = axiosError.response?.data?.message || axiosError.message || 'An unknown error occurred.';
-      setError(`Operation failed: ${errorMessage}`);
+      const message = api.getErrorMessage(err);
+      setError(registered ? `Your registration is saved. ${message}` : message);
       setStatus('error');
     }
   };

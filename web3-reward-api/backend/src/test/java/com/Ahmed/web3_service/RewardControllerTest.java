@@ -8,6 +8,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.test.web.servlet.MockMvc;
 import java.util.Map;
 import java.util.Optional;
@@ -79,7 +80,7 @@ class RewardControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(payload)))
                 .andExpect(status().isBadRequest())
-                .andExpect(content().string("Action not completed."));
+                .andExpect(jsonPath("$.message", is("Action not completed.")));
     }
 
     @Test
@@ -90,7 +91,8 @@ class RewardControllerTest {
         mockMvc.perform(post("/api/rewards/issue/{userId}", 1L)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(rewardPayload)))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message", is("User not found. Please register again.")));
     }
 
     @Test
@@ -136,5 +138,37 @@ class RewardControllerTest {
         mockMvc.perform(get("/api/rewards/claims/2"))
                 .andExpect(status().isAccepted())
                 .andExpect(jsonPath("$.status", is("SUBMITTED")));
+    }
+
+    @Test
+    void databaseFailureReturnsReadableMessage() throws Exception {
+        when(userRepository.findById(1L)).thenThrow(new DataAccessResourceFailureException("internal connection details"));
+
+        mockMvc.perform(post("/api/rewards/issue/1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(rewardPayload)))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.message", is("Reward records are temporarily unavailable. Please try again shortly.")));
+    }
+
+    @Test
+    void unexpectedFailureDoesNotExposeExceptionDetails() throws Exception {
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(rewardClaims.createClaim(user)).thenThrow(new IllegalStateException("internal signing details"));
+
+        mockMvc.perform(post("/api/rewards/issue/1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(rewardPayload)))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.message", is("Unable to process your reward request. Please try again shortly.")));
+    }
+
+    @Test
+    void invalidJsonReturnsReadableMessage() throws Exception {
+        mockMvc.perform(post("/api/rewards/issue/1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("not-json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message", is("Invalid request. Check your details and try again.")));
     }
 }
