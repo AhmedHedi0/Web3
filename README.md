@@ -61,6 +61,8 @@ Set the address that `deploy.js` prints as `contract.address` in `backend/src/ma
 | `ISSUER_PRIVATE_KEY` | Private key of the wallet that holds the RWT |
 | `PORT` | Optional; defaults to 8080 |
 
+The datasource disables PostgreSQL named server-side prepared statements (`prepareThreshold=0`) for compatibility with Supabase transaction pooling. This avoids session-specific prepared statement errors when the pooler switches database connections.
+
 ```
 cd web3-reward-api/backend
 sh mvnw spring-boot:run
