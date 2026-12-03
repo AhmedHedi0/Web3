@@ -9,8 +9,13 @@ export interface User {
 }
 
 export interface RewardIssuance {
-  message: string;
   transactionHash: string;
+}
+
+interface RewardClaim {
+  claimId: number;
+  status: 'PENDING' | 'SUBMITTED' | 'CONFIRMED' | 'FAILED';
+  transactionHash: string | null;
 }
 
 /**
@@ -43,8 +48,21 @@ export const registerUser = async (email: string, walletAddress: string): Promis
  * Issues a reward to a user.
  */
 export const issueReward = async (userId: number): Promise<RewardIssuance> => {
-  const response = await axios.post<RewardIssuance>(`${API_BASE_URL}/api/rewards/issue/${userId}`, {
+  const options = { validateStatus: (status: number) => (status >= 200 && status < 300) || status === 422 };
+  const response = await axios.post<RewardClaim>(`${API_BASE_URL}/api/rewards/issue/${userId}`, {
     action: 'action-completed',
-  });
-  return response.data;
+  }, options);
+  let claim = response.data;
+  for (let attempt = 0; attempt <= 60; attempt += 1) {
+    if (claim.status === 'CONFIRMED' && claim.transactionHash) {
+      return { transactionHash: claim.transactionHash };
+    }
+    if (claim.status === 'FAILED') {
+      throw new Error('Reward transaction failed.');
+    }
+    if (attempt === 60) break;
+    await new Promise(resolve => setTimeout(resolve, 2000));
+    claim = (await axios.get<RewardClaim>(`${API_BASE_URL}/api/rewards/claims/${claim.claimId}`, options)).data;
+  }
+  throw new Error('Reward confirmation is still pending. Try again to check the same claim.');
 };
