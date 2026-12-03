@@ -4,8 +4,8 @@ function App() {
   return (
     <div className="container">
       <div className="card">
-        <h1>Claim Your Reward</h1>
-        <p>Register your email and wallet to receive a token reward.</p>
+        <h1>RewardToken</h1>
+        <p className="subtitle">1 RWT on Sepolia</p>
         <RewardForm />
       </div>
     </div>
