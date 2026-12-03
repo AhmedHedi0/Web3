@@ -1,6 +1,6 @@
 # Web3 Reward App
 
-A user enters an email and an Ethereum wallet address on a web page. The backend registers the user, then sends 1 RWT, an ERC-20 token, from an issuer wallet to the user's wallet on the Ethereum Sepolia testnet. The page shows the transaction hash with a link to Sepolia Etherscan. The database stores users, not transactions.
+A user enters an email and an Ethereum wallet address on a web page. The backend registers the user, then queues a claim for 1 RWT, an ERC-20 token, from an issuer wallet on the Ethereum Sepolia testnet. The page shows the transaction hash with a link to Sepolia Etherscan only after a successful receipt. The database stores users and reward claims separately.
 
 Demo: https://web3-nine-alpha.vercel.app/
 
@@ -24,7 +24,18 @@ React frontend (Vercel) --> Spring Boot backend --> PostgreSQL
 | GET | `/api/users` | Lists all users. |
 | GET | `/api/users/{userId}` | Returns one user, or 404. |
 | PUT | `/api/users/{userId}` | Overwrites a user's username, email and wallet. |
-| POST | `/api/rewards/issue/{userId}` | Sends 1 RWT to the user's wallet and returns the transaction hash. The body must be `{"action": "action-completed"}`. |
+| POST | `/api/rewards/issue/{userId}` | Creates or returns the user's reward claim. The body must be `{"action": "action-completed"}`. |
+| GET | `/api/rewards/claims/{claimId}` | Returns the claim ID, status and transaction hash, if available. |
+
+## Reward claims
+
+The existing single-action API uses one claim per user, enforced by a database unique constraint. Repeat requests return that same claim, including after a frontend timeout. The wallet address is captured when the claim is created.
+
+A worker checks the durable queue every five seconds. It signs a Sepolia transaction and commits the signed bytes and hash before broadcasting. Retries send those same bytes, not a new transfer. Claims move from `PENDING` to `SUBMITTED`, then to `CONFIRMED` for a successful mined receipt or `FAILED` for a reverted receipt. Invalid wallet addresses fail before submission. RPC errors leave claims unresolved for later reconciliation.
+
+The status endpoints return 202 while unresolved, 200 when confirmed, and 422 when failed. The frontend polls for up to two minutes; reaching that limit is not a transaction failure. Registration is not rolled back when a reward fails.
+
+The worker processes one unresolved claim at a time to avoid issuer nonce conflicts. An unresolved first claim blocks later claims until reconciled. Use a dedicated issuer wallet; do not concurrently send transactions from it through another application. This demo confirms on the first successful receipt, not Ethereum finality, and does not account for rewards issued before claim tracking was deployed.
 
 ## Run it locally
 
@@ -67,7 +78,8 @@ The backend allows cross-origin requests from `http://localhost:5173` and `http:
 
 ## Tests and CI
 
-- `RewardControllerTest` mocks the token service and repository and checks the 200, 400, 404 and 500 responses of the reward endpoint.
+- `RewardControllerTest` checks confirmed, pending, failed, invalid-action and missing-user responses without exposing signed transaction bytes.
+- `RewardClaimServiceTest` checks claim reuse, persistence before broadcasting, replay-safe retries, RPC timeouts and receipt outcomes.
 - `Web3ServiceApplicationTests` checks that the Spring context loads.
 - `test/RewardToken.js` checks the token name and symbol, the initial supply going to the deployer, and `reward` crediting a user.
 
@@ -83,7 +95,9 @@ docker build -t web3-reward-api web3-reward-api
 
 The backend runs on Google Cloud Run with a Supabase PostgreSQL database, and the frontend on Vercel; this repository configures none of them.
 
+The in-process worker requires CPU outside HTTP requests. On Cloud Run, use instance-based billing and a minimum instance of at least one for unattended processing; request-based CPU allocation and scaling to zero do not guarantee worker progress. A sleeping free-tier host also pauses processing. The existing `spring.jpa.hibernate.ddl-auto=update` setting creates the `reward_claims` table on startup.
+
 ## Limits: a demo API without login
 
 - The API has no authentication and no rate limit.
-- Rewards are not limited per user.
+- The current single action has one persisted claim per user. Failed attempts are retained, not automatically replaced with new claims.
