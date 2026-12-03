@@ -9,13 +9,10 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
-import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -27,7 +24,10 @@ class RewardControllerTest {
     private MockMvc mockMvc;
 
     @MockBean
-    private TokenRewardService tokenRewardService;
+    private RewardClaimService rewardClaims;
+
+    @MockBean
+    private RewardClaimRepository claims;
 
     @MockBean
     private UserRepository userRepository;
@@ -52,18 +52,21 @@ class RewardControllerTest {
     }
 
     @Test
-    @DisplayName("Should issue reward successfully when user exists and action is completed")
+    @DisplayName("Should return success only for a confirmed reward")
     void issueReward_Success() throws Exception {
         String txHash = "0xabc123";
-
+        var claim = new RewardClaim();
+        claim.setId(2L);
+        claim.setStatus(RewardClaim.Status.CONFIRMED);
+        claim.setTransactionHash(txHash);
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
-        when(tokenRewardService.issueTokens(eq(user.getWalletAddress()), any())).thenReturn(txHash);
+        when(rewardClaims.createClaim(user)).thenReturn(claim);
 
         mockMvc.perform(post("/api/rewards/issue/{userId}", 1L)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(rewardPayload)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.message", is("Reward issued successfully!")))
+                .andExpect(jsonPath("$.status", is("CONFIRMED")))
                 .andExpect(jsonPath("$.transactionHash", is(txHash)));
     }
 
@@ -91,17 +94,47 @@ class RewardControllerTest {
     }
 
     @Test
-    @DisplayName("Should return internal server error when token issuance fails")
+    @DisplayName("Should not report a failed reward as successful")
     void issueReward_TokenIssuanceFails() throws Exception {
-        String errorMessage = "Blockchain is down";
-
+        var claim = new RewardClaim();
+        claim.setId(2L);
+        claim.setStatus(RewardClaim.Status.FAILED);
         when(userRepository.findById(1L)).thenReturn(Optional.of(user));
-        when(tokenRewardService.issueTokens(eq(user.getWalletAddress()), any())).thenThrow(new Exception(errorMessage));
+        when(rewardClaims.createClaim(user)).thenReturn(claim);
 
         mockMvc.perform(post("/api/rewards/issue/{userId}", 1L)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(rewardPayload)))
-                .andExpect(status().isInternalServerError())
-                .andExpect(content().string("Error issuing tokens: " + errorMessage));
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.status", is("FAILED")));
+    }
+
+    @Test
+    void issueReward_Pending() throws Exception {
+        var claim = new RewardClaim();
+        claim.setId(2L);
+        claim.setRawTransaction("signed-transaction");
+        when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        when(rewardClaims.createClaim(user)).thenReturn(claim);
+
+        mockMvc.perform(post("/api/rewards/issue/1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(rewardPayload)))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.claimId", is(2)))
+                .andExpect(jsonPath("$.status", is("PENDING")))
+                .andExpect(jsonPath("$.rawTransaction").doesNotExist());
+    }
+
+    @Test
+    void getClaim_Submitted() throws Exception {
+        var claim = new RewardClaim();
+        claim.setId(2L);
+        claim.setStatus(RewardClaim.Status.SUBMITTED);
+        when(claims.findById(2L)).thenReturn(Optional.of(claim));
+
+        mockMvc.perform(get("/api/rewards/claims/2"))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.status", is("SUBMITTED")));
     }
 }

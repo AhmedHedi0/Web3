@@ -1,8 +1,8 @@
 package com.Ahmed.web3_service;
 
 import org.springframework.http.ResponseEntity;
+import org.springframework.lang.NonNull;
 import org.springframework.web.bind.annotation.*;
-import java.math.BigInteger;
 import java.util.Map;
 
 @CrossOrigin(origins = "https://web3-nine-alpha.vercel.app")
@@ -10,35 +10,40 @@ import java.util.Map;
 @RequestMapping("/api/rewards")
 public class RewardController {
 
-    private final TokenRewardService tokenRewardService;
+    private final RewardClaimService rewardClaims;
+    private final RewardClaimRepository claims;
     private final UserRepository userRepository;
 
-    public RewardController(TokenRewardService tokenRewardService, UserRepository userRepository) {
-        this.tokenRewardService = tokenRewardService;
+    public RewardController(RewardClaimService rewardClaims, RewardClaimRepository claims, UserRepository userRepository) {
+        this.rewardClaims = rewardClaims;
+        this.claims = claims;
         this.userRepository = userRepository;
     }
 
     @PostMapping("/issue/{userId}")
-    public ResponseEntity<?> issueReward(@PathVariable Long userId, @RequestBody Map<String, String> payload) {
-        // A simple check to see if the user has completed an action
-        // In a real app, this logic would be more complex.
+    public ResponseEntity<?> issueReward(@PathVariable @NonNull Long userId, @RequestBody Map<String, String> payload) {
         if (!"action-completed".equals(payload.get("action"))) {
             return ResponseEntity.badRequest().body("Action not completed.");
         }
 
-        return userRepository.findById(userId).map(user -> {
-            try {
-                // The amount of tokens to award for the action
-                // For a token with 18 decimals, 1 token is 10^18.
-                BigInteger rewardAmount = new BigInteger("1000000000000000000"); // 1 token
-
-                String txHash = tokenRewardService.issueTokens(user.getWalletAddress(), rewardAmount);
-                return ResponseEntity.ok(Map.of("message", "Reward issued successfully!", "transactionHash", txHash));
-            } catch (Exception e) {
-                e.printStackTrace();
-                return ResponseEntity.internalServerError().body("Error issuing tokens: " + e.getMessage());
-            }
-        }).orElse(ResponseEntity.notFound().build());
+        return userRepository.findById(userId)
+                .map(user -> claimResponse(rewardClaims.createClaim(user)))
+                .orElse(ResponseEntity.notFound().build());
     }
-    
+
+    @GetMapping("/claims/{claimId}")
+    public ResponseEntity<?> getClaim(@PathVariable @NonNull Long claimId) {
+        return claims.findById(claimId).map(this::claimResponse).orElse(ResponseEntity.notFound().build());
+    }
+
+    private ResponseEntity<?> claimResponse(RewardClaim claim) {
+        var body = new ClaimResponse(claim.getId(), claim.getStatus(), claim.getTransactionHash());
+        return switch (claim.getStatus()) {
+            case CONFIRMED -> ResponseEntity.ok(body);
+            case FAILED -> ResponseEntity.unprocessableEntity().body(body);
+            default -> ResponseEntity.accepted().body(body);
+        };
+    }
+
+    public record ClaimResponse(Long claimId, RewardClaim.Status status, String transactionHash) {}
 }
