@@ -11,12 +11,15 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.IOException;
 import java.math.BigInteger;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 
 @Service
 @EnableScheduling
 public class RewardClaimService {
     private static final Logger logger = LoggerFactory.getLogger(RewardClaimService.class);
+    private static final Duration STUCK_AFTER = Duration.ofMinutes(10);
     private final RewardClaimRepository claims;
     private final TokenRewardService tokens;
     private final TransactionTemplate transactions;
@@ -50,6 +53,7 @@ public class RewardClaimService {
                     var signed = tokens.prepareReward(claim.getWalletAddress(), BigInteger.TEN.pow(18));
                     claim.setRawTransaction(signed.rawTransaction());
                     claim.setTransactionHash(signed.transactionHash());
+                    claim.setSubmittedAt(Instant.now());
                     claim.setStatus(RewardClaim.Status.SUBMITTED);
                 } else {
                     var receipt = tokens.getReceipt(claim.getTransactionHash());
@@ -58,13 +62,18 @@ public class RewardClaimService {
                                 ? RewardClaim.Status.CONFIRMED : RewardClaim.Status.FAILED);
                         claim.setRawTransaction(null);
                     } else {
+                        // Claims submitted before submittedAt existed have no timestamp.
+                        var waiting = claim.getSubmittedAt() == null
+                                ? Duration.ZERO : Duration.between(claim.getSubmittedAt(), Instant.now());
+                        if (waiting.compareTo(STUCK_AFTER) > 0) {
+                            logger.warn("Reward claim {} has no receipt {} minutes after signing and blocks later claims",
+                                    claim.getId(), waiting.toMinutes());
+                        }
                         tokens.broadcastReward(claim.getRawTransaction());
                     }
                 }
-            } catch (IllegalArgumentException exception) {
-                if (claim.getStatus() != RewardClaim.Status.PENDING) {
-                    throw exception;
-                }
+            } catch (TokenRewardService.RewardRejectedException exception) {
+                logger.warn("Reward claim {} failed before submission: {}", claim.getId(), exception.getMessage());
                 claim.setStatus(RewardClaim.Status.FAILED);
             } catch (IOException exception) {
                 logger.warn("Reward claim {} remains unresolved: {}", claim.getId(), exception.getMessage());

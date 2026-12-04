@@ -20,7 +20,7 @@ The backend keeps this payment-style workflow inside one Spring Boot service, no
 
 - `RewardController` creates claims and returns their status; it does not wait for mining.
 - `RewardClaimService` owns claim persistence and the scheduled worker. The `reward_claims` row is both the durable work queue and the record of the attempt, so there is no separate message broker or outbox table.
-- `TokenRewardService` encodes the contract's `reward(address,uint256)` call, signs it with Sepolia's chain ID (`11155111`), broadcasts saved signed bytes, and retrieves receipts through Infura.
+- `TokenRewardService` encodes the contract's `reward(address,uint256)` call, signs it as an EIP-1559 transaction with Sepolia's chain ID (`11155111`), broadcasts saved signed bytes, and retrieves receipts through Infura.
 - PostgreSQL enforces one claim per user. The worker locks the oldest unresolved claim during processing to serialize issuer nonce allocation across application instances.
 - The frontend registers the user, requests a claim, and polls its status. User registration and reward confirmation are separate outcomes.
 
@@ -36,7 +36,9 @@ The backend keeps this payment-style workflow inside one Spring Boot service, no
 
 The existing single-action API uses one claim per user, enforced by a database unique constraint. Repeat requests return that same claim, including after a frontend timeout. The wallet address is captured when the claim is created.
 
-A worker checks the durable queue every five seconds. It signs a Sepolia transaction and commits the signed bytes and hash before broadcasting. Retries send those same bytes, not a new transfer. Claims move from `PENDING` to `SUBMITTED`, then to `CONFIRMED` for a successful mined receipt or `FAILED` for a reverted receipt. Invalid wallet addresses fail before submission. RPC errors leave claims unresolved for later reconciliation.
+A worker checks the durable queue every five seconds. It signs a Sepolia transaction and commits the signed bytes and hash before broadcasting. Retries send those same bytes, not a new transfer. Claims move from `PENDING` to `SUBMITTED`, then to `CONFIRMED` for a successful mined receipt or `FAILED` for a reverted receipt. Invalid wallet addresses, and calls that `eth_estimateGas` reports would revert, fail before submission without spending gas. RPC errors leave claims unresolved for later reconciliation.
+
+The gas limit is the `eth_estimateGas` result plus 20%. The fees come from the network at signing time: the maximum fee is twice the latest block's base fee plus the priority fee from `eth_maxPriorityFeePerGas`.
 
 ```mermaid
 stateDiagram-v2
@@ -62,7 +64,7 @@ The guarantee is limited to a successful mined receipt reported by the configure
 
 The status endpoints return 202 while unresolved, 200 when confirmed, and 422 when failed. The frontend polls for up to two minutes; reaching that limit is not a transaction failure. Registration is not rolled back when a reward fails.
 
-The worker processes one unresolved claim at a time to avoid issuer nonce conflicts. An unresolved first claim blocks later claims until reconciled. Use a dedicated issuer wallet; do not concurrently send transactions from it through another application. This demo confirms on the first successful receipt, not Ethereum finality, and does not account for rewards issued before claim tracking was deployed.
+The worker processes one unresolved claim at a time to avoid issuer nonce conflicts. An unresolved first claim blocks later claims until reconciled. A claim still without a receipt 10 minutes after signing is logged as a warning on every worker run, for example when the base fee has risen above its maximum fee. The worker does not replace such a transaction with a higher fee; that needs an operator. Use a dedicated issuer wallet; do not concurrently send transactions from it through another application. This demo confirms on the first successful receipt, not Ethereum finality, and does not account for rewards issued before claim tracking was deployed.
 
 ## Run it locally
 
@@ -108,7 +110,8 @@ The backend allows cross-origin requests from `http://localhost:5173` and `http:
 ## Tests and CI
 
 - `RewardControllerTest` checks confirmed, pending, failed, invalid-action and missing-user responses without exposing signed transaction bytes.
-- `RewardClaimServiceTest` checks claim reuse, persistence before broadcasting, replay-safe retries, RPC timeouts and receipt outcomes.
+- `RewardClaimServiceTest` checks claim reuse, persistence before broadcasting, replay-safe retries, RPC timeouts, receipt outcomes and the warning for a claim stuck without a receipt.
+- `TokenRewardServiceTest` decodes the signed transaction from a fake JSON-RPC server to check its chain ID, nonce, estimated gas limit and EIP-1559 fees, and checks that a call that would revert is rejected while an RPC outage stays retriable.
 - `UserControllerTest` checks that registration responses never include the email, that a client-supplied `id` is not saved, and that user records cannot be listed, read or updated.
 - `Web3ServiceApplicationTests` checks that the Spring context loads.
 - `test/RewardToken.js` checks the token name and symbol, the initial supply going to the deployer, and `reward` crediting a user.

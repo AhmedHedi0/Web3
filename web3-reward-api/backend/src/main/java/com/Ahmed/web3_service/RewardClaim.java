@@ -3,6 +3,8 @@ package com.Ahmed.web3_service;
 import jakarta.persistence.*;
 import lombok.Data;
 
+import java.time.Instant;
+
 @Data
 @Entity
 @Table(name = "reward_claims")
@@ -27,4 +29,6 @@ public class RewardClaim {
     private String rawTransaction;
 
     private String transactionHash;
+
+    private Instant submittedAt;
 }

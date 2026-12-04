@@ -2,6 +2,9 @@ package com.Ahmed.web3_service;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import com.sun.net.httpserver.HttpServer;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.web3j.protocol.core.methods.response.TransactionReceipt;
@@ -12,6 +15,8 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 import java.io.IOException;
 import java.math.BigInteger;
 import java.net.InetSocketAddress;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
@@ -20,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
+@ExtendWith(OutputCaptureExtension.class)
 class RewardClaimServiceTest {
     private RewardClaimRepository claims;
     private TokenRewardService tokens;
@@ -78,6 +84,7 @@ class RewardClaimServiceTest {
         assertEquals(RewardClaim.Status.SUBMITTED, claim.getStatus());
         assertEquals("signed", claim.getRawTransaction());
         assertEquals("hash", claim.getTransactionHash());
+        assertNotNull(claim.getSubmittedAt());
         verify(tokens, never()).broadcastReward(any());
         verify(transactionManager).commit(any());
     }
@@ -151,12 +158,46 @@ class RewardClaimServiceTest {
 
     @Test
     void invalidWalletFailsBeforeBroadcast() throws Exception {
-        when(tokens.prepareReward(any(), any())).thenThrow(new IllegalArgumentException("invalid wallet"));
+        when(tokens.prepareReward(any(), any())).thenThrow(new TokenRewardService.RewardRejectedException("invalid wallet"));
 
         service.processNextClaim();
 
         assertEquals(RewardClaim.Status.FAILED, claim.getStatus());
         verify(tokens, never()).broadcastReward(any());
+    }
+
+    @Test
+    void unexpectedPreparationErrorLeavesClaimPending() throws Exception {
+        when(tokens.prepareReward(any(), any())).thenThrow(new IllegalArgumentException("malformed RPC response"));
+
+        assertThrows(IllegalArgumentException.class, service::processNextClaim);
+
+        assertEquals(RewardClaim.Status.PENDING, claim.getStatus());
+        verify(transactionManager).rollback(any());
+    }
+
+    @Test
+    void claimWithoutReceiptForTenMinutesIsReported(CapturedOutput output) throws Exception {
+        submittedClaim();
+        claim.setSubmittedAt(Instant.now().minus(Duration.ofMinutes(11)));
+        when(tokens.getReceipt("hash")).thenReturn(Optional.empty());
+
+        service.processNextClaim();
+
+        assertTrue(output.getOut().contains("Reward claim 1 has no receipt 11 minutes after signing"));
+        verify(tokens).broadcastReward("signed");
+    }
+
+    @Test
+    void recentlySubmittedClaimIsNotReported(CapturedOutput output) throws Exception {
+        submittedClaim();
+        claim.setSubmittedAt(Instant.now().minus(Duration.ofMinutes(9)));
+        when(tokens.getReceipt("hash")).thenReturn(Optional.empty());
+
+        service.processNextClaim();
+
+        assertFalse(output.getOut().contains("has no receipt"));
+        verify(tokens).broadcastReward("signed");
     }
 
     @Test

@@ -49,7 +49,7 @@ public class RewardController {
             case PENDING -> "Your reward is queued.";
             case SUBMITTED -> "Waiting for transaction confirmation.";
             case FAILED -> claim.getTransactionHash() == null
-                ? "The reward wallet address is invalid."
+                ? "The reward could not be sent to this wallet. No reward was issued."
                 : "The reward transaction failed on Sepolia. No reward was issued.";
         };
         var body = new ClaimResponse(claim.getId(), claim.getStatus(), claim.getTransactionHash(), message);
