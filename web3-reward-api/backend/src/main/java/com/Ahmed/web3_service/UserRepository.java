@@ -4,5 +4,7 @@ import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface UserRepository extends JpaRepository<User, Long> {
-    Optional<User> findByWalletAddress(String walletAddress);
+    // Ignores case because users registered before checksum normalization are stored as typed;
+    // findFirst because such a wallet can exist once per letter case.
+    Optional<User> findFirstByWalletAddressIgnoreCaseOrderByIdAsc(String walletAddress);
 }

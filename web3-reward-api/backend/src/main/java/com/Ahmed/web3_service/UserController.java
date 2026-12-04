@@ -3,6 +3,8 @@ package com.Ahmed.web3_service;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.web3j.crypto.Keys;
+import org.web3j.crypto.WalletUtils;
 
 import java.util.Map;
 
@@ -33,14 +35,19 @@ public class UserController {
                 || request.email() == null || request.email().isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("message", "Email and wallet address are required."));
         }
+        if (!WalletUtils.isValidAddress(request.walletAddress())) {
+            return ResponseEntity.badRequest().body(Map.of("message", "The wallet address is invalid."));
+        }
+        // Addresses are case-insensitive; one stored form stops the same wallet registering twice.
+        String walletAddress = Keys.toChecksumAddress(request.walletAddress());
 
-        return userRepository.findByWalletAddress(request.walletAddress())
+        return userRepository.findFirstByWalletAddressIgnoreCaseOrderByIdAsc(walletAddress)
                 .map(existingUser -> ResponseEntity.status(HttpStatus.CONFLICT).body(RegisteredUser.of(existingUser)))
                 .orElseGet(() -> {
                     var user = new User();
                     user.setUsername(request.username());
                     user.setEmail(request.email());
-                    user.setWalletAddress(request.walletAddress());
+                    user.setWalletAddress(walletAddress);
                     return ResponseEntity.ok(RegisteredUser.of(userRepository.save(user)));
                 });
     }

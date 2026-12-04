@@ -31,7 +31,7 @@ class UserControllerTest {
 
     @Test
     void newUserReceivesIdAndWalletButNoEmail() throws Exception {
-        when(userRepository.findByWalletAddress(WALLET)).thenReturn(Optional.empty());
+        when(userRepository.findFirstByWalletAddressIgnoreCaseOrderByIdAsc(WALLET)).thenReturn(Optional.empty());
         when(userRepository.save(any())).thenAnswer(invocation -> {
             User saved = invocation.getArgument(0);
             saved.setId(5L);
@@ -51,7 +51,7 @@ class UserControllerTest {
         existing.setId(3L);
         existing.setEmail("someone-else@example.com");
         existing.setWalletAddress(WALLET);
-        when(userRepository.findByWalletAddress(WALLET)).thenReturn(Optional.of(existing));
+        when(userRepository.findFirstByWalletAddressIgnoreCaseOrderByIdAsc(WALLET)).thenReturn(Optional.of(existing));
 
         mockMvc.perform(post("/api/users/register").contentType(MediaType.APPLICATION_JSON).content(REGISTRATION))
                 .andExpect(status().isConflict())
@@ -62,7 +62,7 @@ class UserControllerTest {
 
     @Test
     void clientSuppliedIdIsNotSaved() throws Exception {
-        when(userRepository.findByWalletAddress(WALLET)).thenReturn(Optional.empty());
+        when(userRepository.findFirstByWalletAddressIgnoreCaseOrderByIdAsc(WALLET)).thenReturn(Optional.empty());
         when(userRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
         mockMvc.perform(post("/api/users/register").contentType(MediaType.APPLICATION_JSON)
@@ -72,6 +72,15 @@ class UserControllerTest {
         var saved = ArgumentCaptor.forClass(User.class);
         verify(userRepository).save(saved.capture());
         assertNull(saved.getValue().getId());
+    }
+
+    @Test
+    void invalidWalletIsRejected() throws Exception {
+        mockMvc.perform(post("/api/users/register").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"ada\",\"email\":\"ada@example.com\",\"walletAddress\":\"0x12\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message", is("The wallet address is invalid.")));
+        verifyNoInteractions(userRepository);
     }
 
     @Test

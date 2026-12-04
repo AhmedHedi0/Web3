@@ -28,7 +28,7 @@ The backend keeps this payment-style workflow inside one Spring Boot service, no
 
 | Method | Path | What it does |
 |---|---|---|
-| POST | `/api/users/register` | Creates a user from `username`, `email` and `walletAddress` and returns its `id` and `walletAddress`. Returns 409 with the existing user's `id` and `walletAddress` if the wallet is already registered. |
+| POST | `/api/users/register` | Creates a user from `username`, `email` and `walletAddress` and returns its `id` and `walletAddress`. The wallet is stored in checksum form, and an invalid one returns 400. Returns 409 with the existing user's `id` and `walletAddress` if the wallet is already registered in any letter case. |
 | POST | `/api/rewards/issue/{userId}` | Creates or returns the user's reward claim. The body must be `{"action": "action-completed"}`. |
 | GET | `/api/rewards/claims/{claimId}` | Returns the claim ID, status and transaction hash, if available. |
 
@@ -113,6 +113,7 @@ The backend allows cross-origin requests from `http://localhost:5173` and `http:
 - `RewardClaimServiceTest` checks claim reuse, persistence before broadcasting, replay-safe retries, RPC timeouts, receipt outcomes and the warning for a claim stuck without a receipt.
 - `TokenRewardServiceTest` decodes the signed transaction from a fake JSON-RPC server to check its chain ID, nonce, estimated gas limit and EIP-1559 fees, and checks that a call that would revert is rejected while an RPC outage stays retriable.
 - `UserControllerTest` checks that registration responses never include the email, that a client-supplied `id` is not saved, and that user records cannot be listed, read or updated.
+- `WalletRegistrationTest` runs against PostgreSQL and checks that wallets are stored in checksum form and that a wallet already stored in another letter case, including by an older version, is recognised.
 - `Web3ServiceApplicationTests` checks that the Spring context loads.
 - `test/RewardToken.js` checks the token name and symbol, the initial supply going to the deployer, and `reward` crediting a user.
 
