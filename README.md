@@ -28,10 +28,7 @@ The backend keeps this payment-style workflow inside one Spring Boot service, no
 
 | Method | Path | What it does |
 |---|---|---|
-| POST | `/api/users/register` | Creates a user from `username`, `email` and `walletAddress`. Returns 409 with the existing user if the wallet is already registered. |
-| GET | `/api/users` | Lists all users. |
-| GET | `/api/users/{userId}` | Returns one user, or 404. |
-| PUT | `/api/users/{userId}` | Overwrites a user's username, email and wallet. |
+| POST | `/api/users/register` | Creates a user from `username`, `email` and `walletAddress` and returns its `id` and `walletAddress`. Returns 409 with the existing user's `id` and `walletAddress` if the wallet is already registered. |
 | POST | `/api/rewards/issue/{userId}` | Creates or returns the user's reward claim. The body must be `{"action": "action-completed"}`. |
 | GET | `/api/rewards/claims/{claimId}` | Returns the claim ID, status and transaction hash, if available. |
 
@@ -112,6 +109,7 @@ The backend allows cross-origin requests from `http://localhost:5173` and `http:
 
 - `RewardControllerTest` checks confirmed, pending, failed, invalid-action and missing-user responses without exposing signed transaction bytes.
 - `RewardClaimServiceTest` checks claim reuse, persistence before broadcasting, replay-safe retries, RPC timeouts and receipt outcomes.
+- `UserControllerTest` checks that registration responses never include the email, that a client-supplied `id` is not saved, and that user records cannot be listed, read or updated.
 - `Web3ServiceApplicationTests` checks that the Spring context loads.
 - `test/RewardToken.js` checks the token name and symbol, the initial supply going to the deployer, and `reward` crediting a user.
 

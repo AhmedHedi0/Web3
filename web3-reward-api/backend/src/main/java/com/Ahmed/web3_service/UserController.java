@@ -17,45 +17,31 @@ public class UserController {
         this.userRepository = userRepository;
     }
 
+    // A record, not the User entity: a client-supplied id must never reach save() and overwrite another user.
+    public record RegistrationRequest(String username, String email, String walletAddress) {}
+
+    // Never includes the email: the API has no authentication, and recipient wallets are public on-chain.
+    public record RegisteredUser(Long id, String walletAddress) {
+        static RegisteredUser of(User user) {
+            return new RegisteredUser(user.getId(), user.getWalletAddress());
+        }
+    }
+
     @PostMapping("/register")
-    public ResponseEntity<?> registerUser(@RequestBody User newUser) {
-        if (newUser.getWalletAddress() == null || newUser.getWalletAddress().isEmpty() || newUser.getEmail() == null || newUser.getEmail().isEmpty()) {
+    public ResponseEntity<?> registerUser(@RequestBody RegistrationRequest request) {
+        if (request.walletAddress() == null || request.walletAddress().isEmpty()
+                || request.email() == null || request.email().isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("message", "Email and wallet address are required."));
         }
 
-        // Check if user already exists by wallet address
-        return userRepository.findByWalletAddress(newUser.getWalletAddress())
-                .map(existingUser -> {
-                    // User exists, return 409 Conflict with existing user data
-                    return ResponseEntity.status(HttpStatus.CONFLICT).body(existingUser);
-                })
+        return userRepository.findByWalletAddress(request.walletAddress())
+                .map(existingUser -> ResponseEntity.status(HttpStatus.CONFLICT).body(RegisteredUser.of(existingUser)))
                 .orElseGet(() -> {
-                    // User does not exist, save new user and return 200 OK
-                    User savedUser = userRepository.save(newUser);
-                    return ResponseEntity.ok(savedUser);
+                    var user = new User();
+                    user.setUsername(request.username());
+                    user.setEmail(request.email());
+                    user.setWalletAddress(request.walletAddress());
+                    return ResponseEntity.ok(RegisteredUser.of(userRepository.save(user)));
                 });
-    }
-
-    @GetMapping
-    public ResponseEntity<?> getAllUsers() {
-        return ResponseEntity.ok(userRepository.findAll());
-    }
-
-    @GetMapping("/{userId}")
-    public ResponseEntity<?> getUser(@PathVariable Long userId) {
-        return userRepository.findById(userId)
-                .map(ResponseEntity::ok)
-                .orElse(ResponseEntity.notFound().build());
-    }
-
-    @PutMapping("/{userId}")
-    public ResponseEntity<?> updateUser(@PathVariable Long userId, @RequestBody User updatedUser) {
-        return userRepository.findById(userId).map(user -> {
-            user.setUsername(updatedUser.getUsername());
-            user.setEmail(updatedUser.getEmail());
-            user.setWalletAddress(updatedUser.getWalletAddress());
-            User savedUser = userRepository.save(user);
-            return ResponseEntity.ok(savedUser);
-        }).orElse(ResponseEntity.notFound().build());
     }
 }
