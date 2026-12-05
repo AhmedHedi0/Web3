@@ -1,5 +1,6 @@
 package com.Ahmed.web3_service;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -8,6 +9,7 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.io.IOException;
 import java.util.Optional;
 
 import static org.hamcrest.Matchers.is;
@@ -21,13 +23,21 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class UserControllerTest {
     private static final String WALLET = "0x1234567890123456789012345678901234567890";
     private static final String REGISTRATION =
-            "{\"username\":\"ada\",\"email\":\"ada@example.com\",\"walletAddress\":\"" + WALLET + "\"}";
+            "{\"username\":\"ada\",\"email\":\"ada@example.com\",\"walletAddress\":\"" + WALLET + "\",\"turnstileToken\":\"token-ok\"}";
 
     @Autowired
     private MockMvc mockMvc;
 
     @MockBean
     private UserRepository userRepository;
+
+    @MockBean
+    private TurnstileVerifier turnstile;
+
+    @BeforeEach
+    void acceptTheTestToken() throws IOException {
+        when(turnstile.verify("token-ok")).thenReturn(true);
+    }
 
     @Test
     void newUserReceivesIdAndWalletButNoEmail() throws Exception {
@@ -66,7 +76,7 @@ class UserControllerTest {
         when(userRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
         mockMvc.perform(post("/api/users/register").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"id\":3,\"username\":\"ada\",\"email\":\"ada@example.com\",\"walletAddress\":\"" + WALLET + "\"}"))
+                        .content("{\"id\":3,\"username\":\"ada\",\"email\":\"ada@example.com\",\"walletAddress\":\"" + WALLET + "\",\"turnstileToken\":\"token-ok\"}"))
                 .andExpect(status().isOk());
 
         var saved = ArgumentCaptor.forClass(User.class);
@@ -75,11 +85,40 @@ class UserControllerTest {
     }
 
     @Test
-    void invalidWalletIsRejected() throws Exception {
+    void invalidWalletIsRejectedWithoutSpendingTheToken() throws Exception {
         mockMvc.perform(post("/api/users/register").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"ada\",\"email\":\"ada@example.com\",\"walletAddress\":\"0x12\"}"))
+                        .content("{\"username\":\"ada\",\"email\":\"ada@example.com\",\"walletAddress\":\"0x12\",\"turnstileToken\":\"token-ok\"}"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message", is("The wallet address is invalid.")));
+        verifyNoInteractions(userRepository, turnstile);
+    }
+
+    @Test
+    void missingTokenIsForbiddenWithoutAskingCloudflare() throws Exception {
+        mockMvc.perform(post("/api/users/register").contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"username\":\"ada\",\"email\":\"ada@example.com\",\"walletAddress\":\"" + WALLET + "\"}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message", is("Please complete the verification check.")));
+        verifyNoInteractions(userRepository, turnstile);
+    }
+
+    @Test
+    void rejectedTokenIsForbidden() throws Exception {
+        when(turnstile.verify("token-ok")).thenReturn(false);
+
+        mockMvc.perform(post("/api/users/register").contentType(MediaType.APPLICATION_JSON).content(REGISTRATION))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message", is("The verification check failed. Please try again.")));
+        verifyNoInteractions(userRepository);
+    }
+
+    @Test
+    void verificationOutageIsServiceUnavailable() throws Exception {
+        when(turnstile.verify("token-ok")).thenThrow(new IOException("siteverify unreachable"));
+
+        mockMvc.perform(post("/api/users/register").contentType(MediaType.APPLICATION_JSON).content(REGISTRATION))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.message", is("The verification check is temporarily unavailable. Please try again shortly.")));
         verifyNoInteractions(userRepository);
     }
 

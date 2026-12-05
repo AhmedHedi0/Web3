@@ -42,6 +42,8 @@ jobs:
           SPRING_DATASOURCE_PASSWORD: password
           ISSUER_PRIVATE_KEY: ${{ secrets.ISSUER_PRIVATE_KEY }}
           INFURA_API_KEY: ${{ secrets.INFURA_API_KEY }}
+          # Cloudflare's public always-pass test secret: tests never call Cloudflare, but startup requires a key.
+          TURNSTILE_SECRET_KEY: 1x0000000000000000000000000000000AA
         run: mvn -B verify --file web3-reward-api/backend/pom.xml
 
   # Job 2: Test the Solidity smart contract

@@ -28,7 +28,7 @@ The backend keeps this payment-style workflow inside one Spring Boot service, no
 
 | Method | Path | What it does |
 |---|---|---|
-| POST | `/api/users/register` | Creates a user from `username`, `email` and `walletAddress` and returns its `id` and `walletAddress`. The wallet is stored in checksum form, and an invalid one returns 400. Returns 409 with the existing user's `id` and `walletAddress` if the wallet is already registered in any letter case. |
+| POST | `/api/users/register` | Creates a user from `username`, `email`, `walletAddress` and `turnstileToken` and returns its `id` and `walletAddress`. A missing or rejected Turnstile token returns 403, and an unreachable Turnstile returns 503. The wallet is stored in checksum form, and an invalid one returns 400. Returns 409 with the existing user's `id` and `walletAddress` if the wallet is already registered in any letter case. |
 | POST | `/api/rewards/issue/{userId}` | Creates or returns the user's reward claim. The body must be `{"action": "action-completed"}`. |
 | GET | `/api/rewards/claims/{claimId}` | Returns the claim ID, status and transaction hash, if available. |
 
@@ -88,6 +88,7 @@ Set the address that `deploy.js` prints as `contract.address` in `backend/src/ma
 | `DB_URL`, `DB_USER`, `DB_PASS` | JDBC URL and credentials for PostgreSQL |
 | `INFURA_API_KEY` | Infura project key for Sepolia |
 | `ISSUER_PRIVATE_KEY` | Private key of the wallet that holds the RWT |
+| `TURNSTILE_SECRET_KEY` | Secret key of the Cloudflare Turnstile widget. Required: the backend does not start without it. For local development, use Cloudflare's always-pass test secret `1x0000000000000000000000000000000AA`, which accepts the frontend's default test key |
 | `PORT` | Optional; defaults to 8080 |
 
 The datasource disables PostgreSQL named server-side prepared statements (`prepareThreshold=0`) for compatibility with Supabase transaction pooling. This avoids session-specific prepared statement errors when the pooler switches database connections.
@@ -112,7 +113,8 @@ The backend allows cross-origin requests from `http://localhost:5173` and `http:
 - `RewardControllerTest` checks confirmed, pending, failed, invalid-action and missing-user responses without exposing signed transaction bytes.
 - `RewardClaimServiceTest` checks claim reuse, persistence before broadcasting, replay-safe retries, RPC timeouts, receipt outcomes and the warning for a claim stuck without a receipt.
 - `TokenRewardServiceTest` decodes the signed transaction from a fake JSON-RPC server to check its chain ID, nonce, estimated gas limit and EIP-1559 fees, and checks that a call that would revert is rejected while an RPC outage stays retriable.
-- `UserControllerTest` checks that registration responses never include the email, that a client-supplied `id` is not saved, and that user records cannot be listed, read or updated.
+- `UserControllerTest` checks that registration responses never include the email, that a client-supplied `id` is not saved, that user records cannot be listed, read or updated, that a missing or rejected Turnstile token is refused before the database, that an outage returns 503, and that invalid input does not spend the token.
+- `TurnstileVerifierTest` checks against a fake siteverify server that the secret and token are sent as an `application/x-www-form-urlencoded` POST, that accepted and rejected tokens are reported as such, and that an HTTP error or a server-side error code (a rejected secret key, a malformed request, an internal Cloudflare error) is an outage, not a failed check.
 - `WalletRegistrationTest` runs against PostgreSQL and checks that wallets are stored in checksum form and that a wallet already stored in another letter case, including by an older version, is recognised.
 - `Web3ServiceApplicationTests` checks that the Spring context loads.
 - `test/RewardToken.js` checks the token name and symbol, the initial supply going to the deployer, and `reward` crediting a user.
@@ -133,5 +135,5 @@ The in-process worker requires CPU outside HTTP requests. On Cloud Run, use inst
 
 ## Limits: a demo API without login
 
-- The API has no authentication and no rate limit.
+- The API has no authentication and no rate limit. Registration requires a Cloudflare Turnstile check, which stops scripted sign-ups but not a person registering many wallets by hand.
 - The current single action has one persisted claim per user. Failed attempts are retained, not automatically replaced with new claims.
