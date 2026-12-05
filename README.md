@@ -97,7 +97,7 @@ cd web3-reward-api/backend
 sh mvnw spring-boot:run
 ```
 
-**Frontend.** Optional variables: `VITE_API_BASE_URL` (default `http://localhost:8080`) and `VITE_CONTRACT_ADDRESS` (needed for the "Add RewardToken to MetaMask" button).
+**Frontend.** Optional variables: `VITE_API_BASE_URL` (default `http://localhost:8080`), `VITE_CONTRACT_ADDRESS` (needed for the "Add RewardToken to MetaMask" button) and `VITE_TURNSTILE_SITE_KEY`, the public site key of the Cloudflare Turnstile widget (default: Cloudflare's always-pass test key, for local development).
 
 ```
 cd web3-reward-api/frontend

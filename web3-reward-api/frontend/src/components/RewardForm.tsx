@@ -1,16 +1,25 @@
 import { useState, FormEvent } from 'react';
 import { useRewardClaim, Status, RewardResult } from '../hooks/useRewardClaim';
+import { Turnstile } from './Turnstile';
 
 const SEPOLIA_EXPLORER_URL = 'https://sepolia.etherscan.io/tx/';
 
 export const RewardForm = () => {
   const [email, setEmail] = useState('');
   const [walletAddress, setWalletAddress] = useState('');
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileKey, setTurnstileKey] = useState(0);
   const { claimReward, addTokenToMetaMask, isSubmitting, status, error, result } = useRewardClaim();
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    claimReward({ email, walletAddress });
+    if (!turnstileToken) return;
+    const tokenSent = await claimReward({ email, walletAddress, turnstileToken });
+    // A token is valid for one verification only; once sent, remount the widget to get a fresh one.
+    if (tokenSent) {
+      setTurnstileToken(null);
+      setTurnstileKey((key) => key + 1);
+    }
   };
 
   return (
@@ -40,7 +49,8 @@ export const RewardForm = () => {
             required
           />
         </div>
-        <button type="submit" disabled={isSubmitting}>
+        <Turnstile key={turnstileKey} onToken={setTurnstileToken} />
+        <button type="submit" disabled={isSubmitting || !turnstileToken}>
           {isSubmitting ? 'Processing...' : 'Register & Claim Reward'}
         </button>
       </form>

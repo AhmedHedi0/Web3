@@ -46,7 +46,7 @@ export const getErrorMessage = (error: unknown): string => {
 /**
  * Registers a new user or retrieves the ID of an existing user.
  */
-export const registerUser = async (email: string, walletAddress: string): Promise<User> => {
+export const registerUser = async (email: string, walletAddress: string, turnstileToken: string): Promise<User> => {
   try {
     // The backend expects a username for new users. We can derive a simple one
     // from the email address provided.
@@ -55,6 +55,7 @@ export const registerUser = async (email: string, walletAddress: string): Promis
       username,
       email,
       walletAddress,
+      turnstileToken,
     });
     return response.data;
   } catch (err) {

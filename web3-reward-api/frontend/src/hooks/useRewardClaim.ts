@@ -73,7 +73,9 @@ export const useRewardClaim = () => {
     }
   };
 
-  const claimReward = async ({ email, walletAddress }: { email: string; walletAddress: string }) => {
+  /** Returns whether the Turnstile token was sent to the backend, which may have spent it. */
+  const claimReward = async ({ email, walletAddress, turnstileToken }:
+                             { email: string; walletAddress: string; turnstileToken: string }): Promise<boolean> => {
     setStatus('submitting');
     setError(null);
     setResult(null);
@@ -82,18 +84,18 @@ export const useRewardClaim = () => {
     if (!email || !/^\S+@\S+\.\S+$/.test(email)) {
       setError('Please enter a valid email address.');
       setStatus('error');
-      return;
+      return false;
     }
     if (!isAddress(walletAddress)) {
       setError('The provided wallet address is invalid.');
       setStatus('error');
-      return;
+      return false;
     }
 
     let registered = false;
     try {
       // 2. Register User (or get existing)
-      const user = await api.registerUser(email, walletAddress);
+      const user = await api.registerUser(email, walletAddress, turnstileToken);
 
       if (!user.id) {
         throw new Error('Could not retrieve user ID after registration attempt.');
@@ -110,6 +112,7 @@ export const useRewardClaim = () => {
       setError(registered ? `Your registration is saved. ${message}` : message);
       setStatus('error');
     }
+    return true;
   };
 
   return {
